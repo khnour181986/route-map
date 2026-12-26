@@ -402,10 +402,17 @@ async function geocode(name){
       const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ar&countrycodes=eg&limit=8${vb}&q=${encodeURIComponent(name)}`);
       const j=await r.json(); (j||[]).forEach(o=>add(o.lat,o.lon));
     }catch(e){} }
+    // Photon داخل حدود المنطقة بس (نفلتر النتايج يدوي)
+    if(!cands.length){ try{
+      const r=await fetch(`https://photon.komoot.io/api/?lang=default&limit=10&lat=${CENTER[0]}&lon=${CENTER[1]}&q=${encodeURIComponent(name+'، '+REGION)}`);
+      const j=await r.json(); (j.features||[]).forEach(f=>{ const la=f.geometry.coordinates[1], lo=f.geometry.coordinates[0]; if(inBox(la,lo)) add(la,lo); });
+    }catch(e){} }
     if(cands.length){
       cands.sort((a,b)=>Math.hypot(a[0]-CENTER[0],a[1]-CENTER[1])-Math.hypot(b[0]-CENTER[0],b[1]-CENTER[1]));
       return {lat:cands[0][0],lng:cands[0][1], bounded:true};
     }
+    // مش لاقيينها جوّا المحافظة — نرجّع null عشان تتحدد يدوي، ومنطلعش برّه أبدًا
+    return null;
   }
   // (2) غير مقيّد — مرتّب بالأهمية
   try{
@@ -440,6 +447,16 @@ function redraw(doFit){
     if(showLabels) mk.bindTooltip(`${p.order}. ${p.name}`,{permanent:true,direction:'top',offset:[0,-12],className:'lbl'});
     mk.bindPopup(`<b>${p.order}. ${p.name}</b>`);
     mk.on('dragend',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;drawLine();updateGmaps();});
+    markers.push(mk);
+  });
+  // المحطات اللي مش لاقيينها: ماركر أحمر في نص المنطقة قابل للسحب لمكانه الصح
+  const bad=pts.filter(p=>p.lat==null);
+  bad.forEach((p,k)=>{
+    const off=0.02*(k+1);
+    const mk=L.marker([CENTER[0]+off,CENTER[1]+off],{icon:numIcon(p.order,true),draggable:true,title:p.name+' (محتاجة تحديد — اسحبها)'}).addTo(map);
+    mk.bindTooltip(`${p.order}. ${p.name} ⚠️ اسحبني`,{permanent:true,direction:'top',offset:[0,-12],className:'lbl'});
+    mk.bindPopup(`<b>${p.order}. ${p.name}</b><br>⚠️ مش لاقيينها — اسحب العلامة لمكانها الصح`);
+    mk.on('dragend',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;p.manual=true;redraw(false);updateGmaps();save();});
     markers.push(mk);
   });
   drawLine();
