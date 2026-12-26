@@ -61,12 +61,14 @@
   /* وضع تجهيز الطباعة على الشاشة (عشان البلاطات تحمّل بنفس المقاس) */
   body.printing{background:#fff;padding-bottom:70px}
   body.printing .side{display:none}
-  body.printing .wrap{display:block;height:auto;min-height:0;background:#fff;overflow:auto}
-  body.printing #printHeader{display:block;text-align:center;color:#000;border-bottom:2px solid #000;padding-bottom:5px;margin:8px 14px}
+  body.printing .wrap{display:block;height:auto;min-height:0;background:#e5e7eb;overflow:auto;padding:14px 0}
+  /* كادر بمقاس الورقة بالظبط (المقاس بيتحط بالـ JS بالمليمتر) */
+  body.printing #mapWrap{margin:0 auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;padding:4mm}
+  body.printing #printHeader{display:block;text-align:center;color:#000;border-bottom:2px solid #000;padding-bottom:5px;margin:0 0 6px;flex:0 0 auto}
   body.printing #printHeader .pt-title{font-size:20px;font-weight:800}
   body.printing #printHeader .pt-date{font-size:12px;margin-top:2px}
-  body.printing #map{display:block;position:static;width:calc(100% - 28px);height:76vh;flex:none;border:1px solid #333;margin:0 14px;border-radius:0}
-  body.printing #printSigns{display:block;margin:8px 14px 10px;color:#000;border-top:1.5px solid #666;padding-top:6px}
+  body.printing #map{display:block;position:static;width:100%;flex:1 1 auto;min-height:0;border:1px solid #333;margin:0;border-radius:0}
+  body.printing #printSigns{display:block;flex:0 0 auto;margin:8px 0 0;color:#000;border-top:1.5px solid #666;padding-top:6px}
   body.printing #printSigns .footNote{font-size:12px;line-height:1.6;margin-bottom:6px;text-align:start;font-weight:600}
   body.printing #printSigns .footRow{display:flex;justify-content:space-around;align-items:center;gap:14px}
   body.printing #printSigns .footLogo{max-height:46px;object-fit:contain;flex:0 0 auto}
@@ -81,13 +83,13 @@
     #printHeader.empty, #printSigns.empty{display:none !important;border:0 !important;margin:0 !important;padding:0 !important}
     html,body{height:auto !important;overflow:visible !important}
     .side{display:none !important}
-    .wrap{display:block !important;height:auto !important}
-    #mapWrap{display:flex !important;flex-direction:column;page-break-inside:avoid;break-inside:avoid}
-    #printHeader,#printSigns{page-break-inside:avoid;break-inside:avoid}
+    .wrap{display:block !important;height:auto !important;background:#fff !important;padding:0 !important}
+    #mapWrap{display:flex !important;flex-direction:column;page-break-inside:avoid;break-inside:avoid;margin:0 auto !important;box-shadow:none !important;padding:0 !important}
+    #printHeader,#printSigns{page-break-inside:avoid;break-inside:avoid;flex:0 0 auto}
     #printHeader{display:block !important;text-align:center;color:#000;border-bottom:2px solid #000;padding-bottom:4px;margin:0 0 6px}
     #printHeader .pt-title{font-size:17pt;font-weight:800}
     #printHeader .pt-date{font-size:10pt;margin-top:2px}
-    #map{display:block !important;position:static !important;width:100% !important;height:76vh !important;flex:none !important;border:1px solid #333}
+    #map{display:block !important;position:static !important;width:100% !important;flex:1 1 auto !important;min-height:0 !important;border:1px solid #333}
     #printSigns{display:block !important;margin:5mm 0 0;color:#000;border-top:1.5px solid #666;padding-top:4px}
     #printSigns .footNote{font-size:10.5pt;line-height:1.5;margin-bottom:4px;text-align:start;font-weight:600}
     #printSigns .footRow{display:flex;justify-content:space-around;align-items:center;gap:8mm}
@@ -168,8 +170,13 @@
       <div class="btns">
         <button id="draw">🔎 بحث تلقائي عن المواقع</button>
         <button class="ghost" id="clear">مسح الكل</button>
-        <button class="ghost" id="save">💾 حفظ</button>
       </div>
+      <div class="btns">
+        <button class="ghost" id="save">💾 حفظ المشروع (ملف)</button>
+        <button class="ghost" id="openProject">📂 فتح مشروع</button>
+        <input type="file" id="openFile" accept=".json,application/json" style="display:none" />
+      </div>
+      <div class="hint" style="font-size:11.5px">الصفحة بتفتح فاضية كل مرة. عشان تحتفظ بشغلك اضغط <b>«حفظ المشروع (ملف)»</b> فينزل ملف عندك، ولو حبيت تكمّل بعدين اضغط <b>«فتح مشروع»</b> واختار الملف.</div>
       <hr style="border:0;border-top:1px solid var(--line);margin:4px 0" />
       <div>
         <label>🖨️ بيانات الطباعة:</label>
@@ -567,7 +574,7 @@ $('undo').onclick=()=>{ pts.pop(); redraw(); save(); $('stat').textContent='ات
 
 $('draw').onclick=draw;
 $('clear').onclick=()=>{pts=[];clearMap();renderList();$('stat').textContent='';updateGmaps();if(placing)togglePlace();};
-$('save').onclick=()=>{save();$('stat').textContent='اتحفظ ✅';};
+$('save').onclick=downloadProject;
 
 // البحث عن منطقة / لصق رابط Google
 $('gov').onchange=()=>applyGov(true);
@@ -597,18 +604,29 @@ $('logoRemove').onclick=()=>{ logoData=null; $('logoFile').value=''; showLogo();
 // يحتوي كل محطات خط السير في الكادر
 function fitRoute(){ const ok=pts.filter(p=>p.lat!=null); if(ok.length>=1){ map.fitBounds(L.latLngBounds(ok.map(p=>[p.lat,p.lng])).pad(0.18)); } }
 
+// مقاس الورقة بالمليمتر (منطقة المحتوى = الورق - الهوامش)
+function pageDims(){
+  const paper=($('paper').value||'A4'), land=($('orient').value!=='portrait');
+  let w = paper==='A3'?420:297, h = paper==='A3'?297:210; // أفقي افتراضيًا
+  if(!land){ const t=w; w=h; h=t; }
+  const m=8; return {w:w-2*m, h:h-2*m};
+}
+// نخلي كادر الطباعة بمقاس الورقة بالظبط فالخريطة ترسم على نفس المقاس
+function applyPrintSize(){ const d=pageDims(); const mw=$('mapWrap'); mw.style.width=d.w+'mm'; mw.style.height=d.h+'mm'; }
+function clearPrintSize(){ const mw=$('mapWrap'); mw.style.width=''; mw.style.height=''; }
+
 // معاينة قبل الطباعة — تظهر الشكل النهائي على الشاشة بالظبط
 function enterPreview(cb){
-  buildPrint(); setOrient();
+  buildPrint(); setOrient(); applyPrintSize();
   document.body.classList.add('printing');
   $('stat').textContent='⏳ بيحمّل المعاينة... (بيجهّز الخريطة كاملة)';
   map.invalidateSize(); fitRoute();
   setTimeout(()=>{
     map.invalidateSize(); fitRoute(); window.scrollTo(0,0); $('stat').textContent='';
-    if(cb) cb();
-  }, 800);
+    if(cb) setTimeout(cb, 300);
+  }, 900);
 }
-function exitPreview(){ document.body.classList.remove('printing'); setTimeout(()=>map.invalidateSize(),100); }
+function exitPreview(){ document.body.classList.remove('printing'); clearPrintSize(); setTimeout(()=>map.invalidateSize(),100); }
 
 $('preview').onclick=()=>enterPreview();
 $('pbBack').onclick=exitPreview;
@@ -616,28 +634,57 @@ $('pbPrint').onclick=()=>{ map.invalidateSize(); fitRoute(); setTimeout(()=>wind
 
 // زر الطباعة المباشر: يعرض المعاينة الأول ثم يفتح نافذة الطباعة
 $('print').onclick=()=>{ enterPreview(()=>window.print()); };
-window.addEventListener('beforeprint',()=>{ buildPrint(); map.invalidateSize(); fitRoute(); });
-window.addEventListener('afterprint',()=>{ document.body.classList.remove('printing'); setTimeout(()=>map.invalidateSize(),100); });
-function save(){ localStorage.setItem('route_builder', JSON.stringify({cat:$('catName').value,stops:$('stops').value,pts,signs,rtitle:$('reportTitle').value,rdate:$('reportDate').value,orient:$('orient').value,paper:$('paper').value,gov:$('gov').value,note:$('footerNote').value,logo:logoData})); }
-function load(){
-  try{
-    const d=JSON.parse(localStorage.getItem('route_builder')||'null');
-    if(d){ $('catName').value=d.cat||'خط سير'; $('stops').value=d.stops||'';
-      if(Array.isArray(d.signs)&&d.signs.length) signs=d.signs;
-      if(d.rtitle!=null) $('reportTitle').value=d.rtitle;
-      if(d.rdate!=null) $('reportDate').value=d.rdate;
-      if(d.orient) $('orient').value=d.orient;
-      if(d.paper) $('paper').value=d.paper;
-      if(d.gov){ $('gov').value=d.gov; applyGov(false); }
-      if(d.note!=null) $('footerNote').value=d.note;
-      if(d.logo) logoData=d.logo;
-      if(d.pts&&d.pts.length){pts=d.pts;redraw(true);}
-    }
-  }catch(e){}
-  if(!$('reportDate').value){ const t=new Date(); $('reportDate').value=String(t.getDate()).padStart(2,'0')+'/'+String(t.getMonth()+1).padStart(2,'0')+'/'+t.getFullYear(); }
-  renderSigns(); setOrient(); showLogo();
+window.addEventListener('beforeprint',()=>{ buildPrint(); setOrient(); applyPrintSize(); document.body.classList.add('printing'); map.invalidateSize(); fitRoute(); });
+window.addEventListener('afterprint',()=>{ document.body.classList.remove('printing'); clearPrintSize(); setTimeout(()=>map.invalidateSize(),100); });
+// الحفظ في ملف فقط (الصفحة بتفتح فاضية كل مرة — الشغل بيتحفظ بتحميل ملف المشروع)
+function save(){}        // مفيش حفظ تلقائي — عشان كل واحد يبدأ من الصفر
+function projectData(){
+  return { app:'route-map', v:1,
+    cat:$('catName').value, stops:$('stops').value, pts, signs,
+    rtitle:$('reportTitle').value, rdate:$('reportDate').value,
+    orient:$('orient').value, paper:$('paper').value, gov:$('gov').value,
+    note:$('footerNote').value, logo:logoData };
 }
-load();
+function applyData(d){
+  if(!d) return;
+  $('catName').value=d.cat||'خط سير'; $('stops').value=d.stops||'';
+  if(Array.isArray(d.signs)&&d.signs.length) signs=d.signs;
+  if(d.rtitle!=null) $('reportTitle').value=d.rtitle;
+  if(d.rdate!=null) $('reportDate').value=d.rdate;
+  if(d.orient) $('orient').value=d.orient;
+  if(d.paper) $('paper').value=d.paper;
+  if(d.gov!=null){ $('gov').value=d.gov; applyGov(false); }
+  if(d.note!=null) $('footerNote').value=d.note;
+  logoData = d.logo||null;
+  pts = Array.isArray(d.pts)? d.pts : [];
+  renderSigns(); setOrient(); showLogo(); renderList();
+  redraw(pts.some(p=>p.lat!=null)); updateGmaps();
+}
+// تحميل المشروع كملف
+function downloadProject(){
+  const blob=new Blob([JSON.stringify(projectData(),null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  const base=($('reportTitle').value||$('catName').value||'مشروع-خط-سير').trim().replace(/[\\/:*?"<>|]+/g,'_');
+  a.download=base+'.routemap.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  $('stat').textContent='💾 اتحمّل ملف المشروع — احتفظ بيه عشان تكمّل عليه بعدين.';
+}
+// فتح مشروع من ملف
+$('openFile').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ const d=JSON.parse(r.result); if(!d||(d.app&&d.app!=='route-map')) throw 0; applyData(d); $('stat').textContent='📂 اتفتح المشروع ✅ — كمّل تعديلك.'; }
+    catch(err){ $('stat').textContent='❌ الملف مش سليم أو مش ملف مشروع.'; } };
+  r.readAsText(f); e.target.value='';
+});
+$('openProject').onclick=()=>$('openFile').click();
+
+// البداية: صفحة فاضية + تاريخ النهاردة
+(function initBlank(){
+  const t=new Date(); $('reportDate').value=String(t.getDate()).padStart(2,'0')+'/'+String(t.getMonth()+1).padStart(2,'0')+'/'+t.getFullYear();
+  renderSigns(); setOrient(); showLogo();
+})();
 updateGmaps();
 updateGopen();
 </script>
