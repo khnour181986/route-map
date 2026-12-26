@@ -634,7 +634,7 @@ function exitPreview(){ document.body.classList.remove('printing'); clearPrintSi
 
 $('preview').onclick=()=>enterPreview();
 $('pbBack').onclick=exitPreview;
-$('pbPrint').onclick=()=>{ map.invalidateSize(); fitRoute(); setTimeout(()=>window.print(),300); };
+$('pbPrint').onclick=printOnPaper;
 
 // الزر الأساسي: تحميل PDF مضمون (من صورة الخريطة)
 $('print').onclick=downloadPDF;
@@ -696,7 +696,28 @@ async function downloadPDF(){
   btn.disabled=false;
 }
 $('downImg').onclick=downloadImage;
-window.addEventListener('beforeprint',()=>{ buildPrint(); setOrient(); applyPrintSize(); document.body.classList.add('printing'); map.invalidateSize(); fitRoute(); });
+
+// طباعة على ورق — بنطبع صورة ثابتة للخريطة (المتصفح بيطبعها مظبوطة دايمًا)
+async function printOnPaper(){
+  const wasPreview=document.body.classList.contains('printing');
+  $('stat').textContent='🖨️ بيجهّز الطباعة... استنى شوية';
+  let img;
+  try{ const canvas=await captureCanvas(2); img=canvas.toDataURL('image/png'); }
+  catch(e){ $('stat').textContent='❌ معرفتش أجهّز الطباعة — جرّب «تحميل PDF».'; return; }
+  const paper=($('paper').value||'A4'), orient=($('orient').value==='portrait')?'portrait':'landscape';
+  let f=document.getElementById('printFrame'); if(f) f.remove();
+  f=document.createElement('iframe'); f.id='printFrame';
+  f.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;border:0';
+  document.body.appendChild(f);
+  const d=f.contentWindow.document;
+  d.open();
+  d.write('<!doctype html><html><head><meta charset="utf-8"><style>@page{size:'+paper+' '+orient+';margin:8mm} html,body{margin:0;padding:0} img{display:block;width:100%;height:auto}</style></head><body><img src="'+img+'"></body></html>');
+  d.close();
+  const im=d.images[0];
+  const go=()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){} setTimeout(()=>{ f.remove(); $('stat').textContent=''; }, 1500); };
+  if(im && !im.complete){ im.onload=go; im.onerror=go; } else { setTimeout(go,400); }
+}
+
 window.addEventListener('afterprint',()=>{ document.body.classList.remove('printing'); clearPrintSize(); setTimeout(()=>map.invalidateSize(),100); });
 // الحفظ في ملف فقط (الصفحة بتفتح فاضية كل مرة — الشغل بيتحفظ بتحميل ملف المشروع)
 function save(){}        // مفيش حفظ تلقائي — عشان كل واحد يبدأ من الصفر
