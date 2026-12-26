@@ -64,6 +64,7 @@
   body.printing .wrap{display:block;height:auto;min-height:0;background:#e5e7eb;overflow:auto;padding:14px 0}
   /* كادر بمقاس الورقة بالظبط (المقاس بيتحط بالـ JS بالمليمتر) */
   body.printing #mapWrap{margin:0 auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;padding:4mm}
+  body.printing .leaflet-control-container{display:none}
   body.printing #printHeader{display:block;text-align:center;color:#000;border-bottom:2px solid #000;padding-bottom:5px;margin:0 0 6px;flex:0 0 auto}
   body.printing #printHeader .pt-title{font-size:20px;font-weight:800}
   body.printing #printHeader .pt-date{font-size:12px;margin-top:2px}
@@ -210,6 +211,9 @@
       <div class="btns">
         <button id="print" style="width:100%;background:#7c3aed">🖨️ طباعة / تحميل PDF بجودة عالية</button>
       </div>
+      <div class="btns">
+        <button id="downImg" style="width:100%;background:#059669">🖼️ تحميل صورة (PNG)</button>
+      </div>
       <div class="hint" style="font-size:11.5px;line-height:1.7">
         <b>«معاينة»</b> بتوريك الشكل النهائي على الشاشة الأول عشان تظبطي أي مشكلة، وفيها زر اطبع ورجوع.<br>
         في نافذة الطباعة وللـ PDF اختار <b>«حفظ كـ PDF» (Save as PDF)</b> في خانة الطابعة.<br>
@@ -235,6 +239,7 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
 const FASHN=[28.8212493,30.8269231];
 const map=L.map('map',{zoomControl:true}).setView(FASHN,12);
@@ -245,6 +250,8 @@ const gHybrid=L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{
 // طبقات احتياطية (تشتغل بدون مفتاح لو جوجل اتمنع)
 const eStreet=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
 const eSat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
+// طبقة للتصوير (crossOrigin عشان نقدر نحمّل صورة PNG — جوجل مبتسمحش بالتصوير)
+const eExport=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri',crossOrigin:'anonymous'});
 gStreets.addTo(map);
 L.control.layers({
   'خرائط Google (شوارع)':gStreets,
@@ -634,6 +641,38 @@ $('pbPrint').onclick=()=>{ map.invalidateSize(); fitRoute(); setTimeout(()=>wind
 
 // زر الطباعة المباشر: يعرض المعاينة الأول ثم يفتح نافذة الطباعة
 $('print').onclick=()=>{ enterPreview(()=>window.print()); };
+
+// تحميل الخريطة كصورة PNG (بنبدّل لطبقة بتسمح بالتصوير وقت التصوير)
+function activeBase(){ for(const l of [gStreets,gSat,gHybrid,eStreet,eSat]) if(map.hasLayer(l)) return l; return gStreets; }
+async function downloadImage(){
+  const btn=$('downImg'); btn.disabled=true;
+  $('stat').textContent='🖼️ بيجهّز الصورة... استنى شوية (بيحمّل الخريطة كاملة)';
+  buildPrint(); setOrient(); applyPrintSize();
+  document.body.classList.add('printing');
+  const prevBase=activeBase();
+  [gStreets,gSat,gHybrid,eStreet,eSat].forEach(l=>{ if(map.hasLayer(l)) map.removeLayer(l); });
+  eExport.addTo(map);
+  map.invalidateSize(); fitRoute();
+  await new Promise(res=>{ let done=false; const fin=()=>{ if(!done){done=true;res();} };
+    eExport.once('load',()=>setTimeout(fin,700)); setTimeout(fin,4000); });
+  map.invalidateSize(); fitRoute();
+  await new Promise(r=>setTimeout(r,600));
+  try{
+    const canvas=await html2canvas($('mapWrap'),{useCORS:true,backgroundColor:'#ffffff',scale:2,logging:false,ignoreElements:(el)=>el.id==='previewBar'||(el.classList&&el.classList.contains('leaflet-control-container'))});
+    await new Promise(res=>canvas.toBlob(b=>{
+      const a=document.createElement('a'); a.href=URL.createObjectURL(b);
+      const base=($('reportTitle').value||$('catName').value||'خط-سير').trim().replace(/[\\/:*?"<>|]+/g,'_');
+      a.download=base+'.png'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),3000); res();
+    },'image/png'));
+    $('stat').textContent='✅ اتحمّلت الصورة (الخريطة فيها بتكون خرائط Esri عشان التصوير مسموح).';
+  }catch(e){ $('stat').textContent='❌ معرفتش أعمل الصورة — جرّب «طباعة / PDF» بدلها.'; }
+  eExport.remove(); prevBase.addTo(map);
+  document.body.classList.remove('printing'); clearPrintSize();
+  setTimeout(()=>map.invalidateSize(),120);
+  btn.disabled=false;
+}
+$('downImg').onclick=downloadImage;
 window.addEventListener('beforeprint',()=>{ buildPrint(); setOrient(); applyPrintSize(); document.body.classList.add('printing'); map.invalidateSize(); fitRoute(); });
 window.addEventListener('afterprint',()=>{ document.body.classList.remove('printing'); clearPrintSize(); setTimeout(()=>map.invalidateSize(),100); });
 // الحفظ في ملف فقط (الصفحة بتفتح فاضية كل مرة — الشغل بيتحفظ بتحميل ملف المشروع)
