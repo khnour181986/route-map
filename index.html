@@ -116,7 +116,7 @@
   </div>
   <div id="previewBar">
     <span class="pbTitle">👁️ معاينة الطباعة — ده اللي هيطبع بالظبط</span>
-    <button id="pbPrint">🖨️ اطبع / PDF</button>
+    <button id="pbPrint">🖨️ طباعة على ورق</button>
     <button id="pbBack" class="ghost">✏️ رجوع للتعديل</button>
   </div>
   <aside class="side">
@@ -209,17 +209,13 @@
         <button id="preview" style="width:100%;background:#0ea5e9">👁️ معاينة قبل الطباعة</button>
       </div>
       <div class="btns">
-        <button id="print" style="width:100%;background:#7c3aed">🖨️ طباعة / تحميل PDF بجودة عالية</button>
-      </div>
-      <div class="btns">
-        <button id="downImg" style="width:100%;background:#059669">🖼️ تحميل صورة (PNG)</button>
+        <button id="print" style="width:100%;background:#7c3aed">📄 تحميل PDF (مضمون — صفحة واحدة)</button>
+        <button id="downImg" style="background:#059669">🖼️ صورة PNG</button>
       </div>
       <div class="hint" style="font-size:11.5px;line-height:1.7">
-        <b>«معاينة»</b> بتوريك الشكل النهائي على الشاشة الأول عشان تظبطي أي مشكلة، وفيها زر اطبع ورجوع.<br>
-        في نافذة الطباعة وللـ PDF اختار <b>«حفظ كـ PDF» (Save as PDF)</b> في خانة الطابعة.<br>
-        • اختار نفس <b>المقاس (A4/A3)</b> و<b>الاتجاه</b> اللي فوق.<br>
-        • فعّل <b>«الرسومات الخلفية / Background graphics»</b> عشان ألوان الخريطة وخط السير يطلعوا.<br>
-        • كل حاجة بتطلع في <b>صفحة واحدة</b> بس.
+        <b>«تحميل PDF»</b> و<b>«صورة PNG»</b> بيطلّعوا الخريطة كاملة بخط السير في صفحة واحدة بالاتجاه والمقاس اللي فوق — <b>مش محتاجين أي إعدادات طابعة</b>.<br>
+        ملحوظة: في الـPDF/الصورة بتكون الخريطة <b>خرائط Esri</b> (جوجل مبتسمحش بالتصوير).<br>
+        <b>«معاينة»</b> بتوريك الشكل الأول، وفيها زر <b>«طباعة على ورق»</b> لو عايزة تطبعي من الطابعة مباشرة بخرائط Google.
       </div>
       <div class="hint" id="placeHint" style="display:none">✍️ وضع التحديد شغّال: اضغط على كل بلد على الخريطة <b>بالترتيب</b> (الأسماء بتتاخد من القائمة اللي فوق). اضغط الزر تاني للإيقاف.</div>
       <div class="stat" id="stat"></div>
@@ -240,6 +236,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const FASHN=[28.8212493,30.8269231];
 const map=L.map('map',{zoomControl:true}).setView(FASHN,12);
@@ -639,14 +636,13 @@ $('preview').onclick=()=>enterPreview();
 $('pbBack').onclick=exitPreview;
 $('pbPrint').onclick=()=>{ map.invalidateSize(); fitRoute(); setTimeout(()=>window.print(),300); };
 
-// زر الطباعة المباشر: يعرض المعاينة الأول ثم يفتح نافذة الطباعة
-$('print').onclick=()=>{ enterPreview(()=>window.print()); };
+// الزر الأساسي: تحميل PDF مضمون (من صورة الخريطة)
+$('print').onclick=downloadPDF;
 
-// تحميل الخريطة كصورة PNG (بنبدّل لطبقة بتسمح بالتصوير وقت التصوير)
+// ===== تصوير الخريطة (نبدّل لطبقة بتسمح بالتصوير وقت التصوير) =====
 function activeBase(){ for(const l of [gStreets,gSat,gHybrid,eStreet,eSat]) if(map.hasLayer(l)) return l; return gStreets; }
-async function downloadImage(){
-  const btn=$('downImg'); btn.disabled=true;
-  $('stat').textContent='🖼️ بيجهّز الصورة... استنى شوية (بيحمّل الخريطة كاملة)';
+function fileBase(){ return ($('reportTitle').value||$('catName').value||'خط-سير').trim().replace(/[\\/:*?"<>|]+/g,'_'); }
+async function captureCanvas(scale){
   buildPrint(); setOrient(); applyPrintSize();
   document.body.classList.add('printing');
   const prevBase=activeBase();
@@ -654,22 +650,49 @@ async function downloadImage(){
   eExport.addTo(map);
   map.invalidateSize(); fitRoute();
   await new Promise(res=>{ let done=false; const fin=()=>{ if(!done){done=true;res();} };
-    eExport.once('load',()=>setTimeout(fin,700)); setTimeout(fin,4000); });
+    eExport.once('load',()=>setTimeout(fin,700)); setTimeout(fin,4500); });
   map.invalidateSize(); fitRoute();
-  await new Promise(r=>setTimeout(r,600));
-  try{
-    const canvas=await html2canvas($('mapWrap'),{useCORS:true,backgroundColor:'#ffffff',scale:2,logging:false,ignoreElements:(el)=>el.id==='previewBar'||(el.classList&&el.classList.contains('leaflet-control-container'))});
-    await new Promise(res=>canvas.toBlob(b=>{
-      const a=document.createElement('a'); a.href=URL.createObjectURL(b);
-      const base=($('reportTitle').value||$('catName').value||'خط-سير').trim().replace(/[\\/:*?"<>|]+/g,'_');
-      a.download=base+'.png'; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(a.href),3000); res();
-    },'image/png'));
-    $('stat').textContent='✅ اتحمّلت الصورة (الخريطة فيها بتكون خرائط Esri عشان التصوير مسموح).';
-  }catch(e){ $('stat').textContent='❌ معرفتش أعمل الصورة — جرّب «طباعة / PDF» بدلها.'; }
+  await new Promise(r=>setTimeout(r,700));
+  let canvas=null, err=null;
+  try{ canvas=await html2canvas($('mapWrap'),{useCORS:true,backgroundColor:'#ffffff',scale:scale||2,logging:false,ignoreElements:(el)=>el.id==='previewBar'||(el.classList&&el.classList.contains('leaflet-control-container'))}); }
+  catch(e){ err=e; }
   eExport.remove(); prevBase.addTo(map);
   document.body.classList.remove('printing'); clearPrintSize();
   setTimeout(()=>map.invalidateSize(),120);
+  if(err) throw err;
+  return canvas;
+}
+// تحميل صورة PNG
+async function downloadImage(){
+  const btn=$('downImg'); btn.disabled=true;
+  $('stat').textContent='🖼️ بيجهّز الصورة... استنى شوية (بيحمّل الخريطة كاملة)';
+  try{
+    const canvas=await captureCanvas(2);
+    await new Promise(res=>canvas.toBlob(b=>{
+      const a=document.createElement('a'); a.href=URL.createObjectURL(b);
+      a.download=fileBase()+'.png'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),3000); res();
+    },'image/png'));
+    $('stat').textContent='✅ اتحمّلت الصورة.';
+  }catch(e){ $('stat').textContent='❌ معرفتش أعمل الصورة — جرّب «طباعة» بدلها.'; }
+  btn.disabled=false;
+}
+// تحميل PDF مضمون (من صورة الخريطة — صفحة واحدة بالاتجاه الصح)
+async function downloadPDF(){
+  const btn=$('print'); btn.disabled=true;
+  $('stat').textContent='📄 بيجهّز الـPDF... استنى شوية (بيحمّل الخريطة كاملة)';
+  try{
+    const canvas=await captureCanvas(2);
+    const paper=($('paper').value||'A4').toLowerCase();
+    const orient=($('orient').value==='portrait')?'portrait':'landscape';
+    const { jsPDF } = window.jspdf;
+    const doc=new jsPDF({orientation:orient, unit:'mm', format:paper});
+    const pw=doc.internal.pageSize.getWidth(), ph=doc.internal.pageSize.getHeight();
+    const m=8; // هامش يطابق مقاس الكادر
+    doc.addImage(canvas.toDataURL('image/png'),'PNG', m, m, pw-2*m, ph-2*m, undefined, 'FAST');
+    doc.save(fileBase()+'.pdf');
+    $('stat').textContent='✅ اتحمّل الـPDF (صفحة واحدة).';
+  }catch(e){ $('stat').textContent='❌ معرفتش أعمل الـPDF — جرّب «تحميل صورة PNG» بدلها.'; }
   btn.disabled=false;
 }
 $('downImg').onclick=downloadImage;
